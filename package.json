@@ -1,0 +1,34 @@
+{
+  "name": "opencode-devcontainer-shell",
+  "version": "0.1.0",
+  "description": "Route OpenCode shell-tool commands into the project's running devcontainer.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "devcontainer",
+    "podman",
+    "docker"
+  ],
+  "license": "MIT",
+  "author": "cockernutx",
+  "dependencies": {
+    "@opencode/plugin": "2.4.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

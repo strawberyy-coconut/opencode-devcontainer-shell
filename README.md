@@ -1,0 +1,91 @@
+# opencode-devcontainer-shell
+
+An [OpenCode](https://opencode.ai) plugin that runs the `shell` tool inside the
+devcontainer that owns the current project, while OpenCode and the editor keep
+running on the host.
+
+This is for the workflow where you use the OpenCode CLI (or a host-side editor)
+for the agent, but want `cargo`, `npm`, `pytest`, and friends to use the
+devcontainer's toolchain instead of the host's.
+
+## Requirements
+
+- Linux
+- Podman or Docker
+- A running devcontainer with the standard
+  `devcontainer.local_folder` label (Zed, VS Code, and the Dev Containers CLI
+  set this)
+
+## Install
+
+### Published
+
+```sh
+opencode plugin add opencode-devcontainer-shell --global
+```
+
+### Local checkout
+
+```jsonc title="~/.config/opencode/opencode.jsonc"
+{
+  "plugins": ["/home/you/Projects/tools/opencode-devcontainer-shell"]
+}
+```
+
+OpenCode loads the plugin on startup and installs missing package dependencies
+in the background.
+
+## How it works
+
+1. The plugin registers a `shell` hook:
+
+   ```ts
+   ctx.shell.hook("create.before", (event) => {
+     event.shell = "<bundled oc-shell>"
+   })
+   ```
+
+   It deliberately leaves `event.command` alone, so permission prompts and the
+   UI still show the command the model actually asked for.
+
+2. For each command, the bundled `bin/oc-shell`:
+
+   - finds the running devcontainer whose `devcontainer.local_folder` is the
+     deepest ancestor of the current directory;
+   - maps the host path to the container path using the container's bind mounts;
+   - rewrites the project mount prefix in the command;
+   - runs `podman exec -i -w <mapped> <container> bash -lc <command>`.
+
+3. If no devcontainer matches, the command runs on the host as usual.
+
+## Escape hatches
+
+- Prefix a command with `HOST:` to force host execution.
+- Set `OPENCODE_DC_DISABLE=1` to bypass routing.
+- Set `OPENCODE_DC_ENGINE=docker` to use Docker instead of Podman.
+
+## Limitations
+
+- Only the `shell` tool is routed. `read`, `edit`, `grep`, `glob`, LSP, and
+  formatters still use the host. With a bind-mounted workspace this is fine for
+  files; use relative paths so both sides agree.
+- Host paths are rewritten only within the project's bind mount. Relative paths
+  are always safest.
+- Worktrees outside the `devcontainer.local_folder` path fall back to the host.
+- Environment forwarding is limited to `OPENCODE_SESSION_ID`, `AGENT`,
+  `OPENCODE`, and `AI_AGENT`. The container's own environment (compose, image)
+  is used for everything else.
+- The TUI terminal is not routed; it keeps using the host shell.
+
+## Development
+
+```sh
+npm install
+npm run typecheck
+```
+
+Then add the checkout path to `plugins` as shown above.
+
+## License
+
+MIT

@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# oc-shell: route OpenCode shell-tool commands into the devcontainer that owns $PWD.
+# Interactive invocations (the TUI terminal) stay on the host.
+set -euo pipefail
+
+if [ "${1:-}" != "-c" ]; then
+  exec "${SHELL:-/bin/bash}" "$@"
+fi
+
+cmd=${2:-}
+
+case "$cmd" in
+  HOST:*) exec "${SHELL:-/bin/bash}" -c "${cmd#HOST:}" ;;
+esac
+
+if [ "${OPENCODE_DC_DISABLE:-0}" = "1" ]; then
+  exec "${SHELL:-/bin/bash}" -c "$cmd"
+fi
+
+engine=${OPENCODE_DC_ENGINE:-podman}
+if ! command -v "$engine" >/dev/null 2>&1; then
+  if command -v docker >/dev/null 2>&1; then
+    engine=docker
+  else
+    exec "${SHELL:-/bin/bash}" -c "$cmd"
+  fi
+fi
+
+here=$(readlink -f "$PWD" 2>/dev/null || printf '%s' "$PWD")
+
+best_label_len=-1
+best_src=""
+best_dst=""
+best_cid=""
+
+for cid in $($engine ps -q --filter label=devcontainer.local_folder 2>/dev/null); do
+  raw_label=$($engine inspect "$cid" --format '{{index .Config.Labels "devcontainer.local_folder"}}' 2>/dev/null || true)
+  [ -n "$raw_label" ] || continue
+  label=$(readlink -f "$raw_label" 2>/dev/null || printf '%s' "$raw_label")
+  if [ "$here" != "$label" ] && [[ "$here" != "$label/"* ]]; then
+    continue
+  fi
+
+  mounts=$(
+    $engine inspect "$cid" --format \
+      '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}{{end}}' \
+      2>/dev/null || true
+  )
+  [ -n "$mounts" ] || continue
+
+  cand_src=""
+  cand_dst=""
+  while IFS=$'\t' read -r src_raw dst; do
+    [ -n "$src_raw" ] || continue
+    src=$(readlink -f "$src_raw" 2>/dev/null || printf '%s' "$src_raw")
+    if [ "$here" = "$src" ] || [[ "$here" == "$src/"* ]]; then
+      if [ ${#src} -gt ${#cand_src} ]; then
+        cand_src=$src
+        cand_dst=$dst
+      fi
+    fi
+  done <<< "$mounts"
+
+  [ -n "$cand_src" ] || continue
+  if [ ${#label} -gt $best_label_len ]; then
+    best_label_len=${#label}
+    best_src=$cand_src
+    best_dst=$cand_dst
+    best_cid=$cid
+  fi
+done
+
+# No devcontainer for this directory: behave like a normal host shell.
+if [ -z "$best_cid" ]; then
+  exec "${SHELL:-/bin/bash}" -c "$cmd"
+fi
+
+mapped="$best_dst${here#"$best_src"}"
+# The model sees host paths from read/glob; translate the project mount prefix.
+cmd=${cmd//"$PWD"/"$mapped"}
+cmd=${cmd//"$here"/"$mapped"}
+
+env_args=()
+for v in OPENCODE_SESSION_ID AGENT OPENCODE AI_AGENT; do
+  if [ -n "${!v:-}" ]; then
+    env_args+=(-e "$v")
+  fi
+done
+
+exec "$engine" exec -i "${env_args[@]}" -w "$mapped" "$best_cid" bash -lc "$cmd"
