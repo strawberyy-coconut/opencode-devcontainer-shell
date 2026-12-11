@@ -1,7 +1,7 @@
 {
   "name": "opencode-devcontainer-shell",
-  "version": "0.1.0",
-  "description": "Route OpenCode shell-tool commands into the project's running devcontainer.",
+  "version": "0.2.0",
+  "description": "Route OpenCode shell-tool commands and local MCP servers into the project's running devcontainer.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -16,6 +16,7 @@
     "opencode",
     "opencode-plugin",
     "devcontainer",
+    "mcp",
     "podman",
     "docker"
   ],

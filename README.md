@@ -1,12 +1,13 @@
 # opencode-devcontainer-shell
 
-An [OpenCode](https://opencode.ai) plugin that runs the `shell` tool inside the
-devcontainer that owns the current project, while OpenCode and the editor keep
-running on the host.
+An [OpenCode](https://opencode.ai) plugin that runs the `shell` tool and local
+stdio MCP servers inside the devcontainer that owns the current project, while
+OpenCode and the editor keep running on the host.
 
 This is for the workflow where you use the OpenCode CLI (or a host-side editor)
 for the agent, but want `cargo`, `npm`, `pytest`, and friends to use the
-devcontainer's toolchain instead of the host's.
+devcontainer's toolchain instead of the host's. It also fixes local MCP servers
+whose command (or the toolchain it drives) only exists inside the container.
 
 ## Requirements
 
@@ -56,25 +57,50 @@ in the background.
    - rewrites the project mount prefix in the command;
    - runs `podman exec -i -w <mapped> <container> bash -lc <command>`.
 
-3. If no devcontainer matches, the command runs on the host as usual.
+3. OpenCode spawns local MCP servers itself, so the shell hook never sees them.
+   The plugin also registers an MCP transform that wraps each local (stdio)
+   server's command:
+
+   ```jsonc
+   // configured
+   { "type": "local", "command": ["npx", "@playwright/mcp@latest"] }
+   // what OpenCode runs
+   { "type": "local", "command": ["<bundled oc-mcp>", "npx", "@playwright/mcp@latest"] }
+   ```
+
+   `bin/oc-mcp` resolves the container from the server's working directory,
+   maps the working directory, arguments, and configured environment values,
+   then runs `podman exec -i -w <mapped> <container> <command> ...`. stdio stays
+   connected, so the MCP transport works normally.
+
+4. If no devcontainer matches, both wrappers run the original command on the
+   host as before.
 
 ## Escape hatches
 
-- Prefix a command with `HOST:` to force host execution.
+- Prefix a shell command with `HOST:` to force host execution.
 - Set `OPENCODE_DC_DISABLE=1` to bypass routing.
 - Set `OPENCODE_DC_ENGINE=docker` to use Docker instead of Podman.
+- Add `"OPENCODE_DC_HOST": "1"` to a local MCP server's `environment` to leave
+  that one server on the host.
 
 ## Limitations
 
-- Only the `shell` tool is routed. `read`, `edit`, `grep`, `glob`, LSP, and
-  formatters still use the host. With a bind-mounted workspace this is fine for
-  files; use relative paths so both sides agree.
+- Only the `shell` tool and local stdio MCP servers are routed. `read`, `edit`,
+  `grep`, `glob`, LSP, and formatters still use the host. With a bind-mounted
+  workspace this is fine for files; use relative paths so both sides agree.
+- Remote (HTTP) MCP servers are not rerouted. A remote server listening only on
+  the container's loopback interface is not reachable from the host unless its
+  port is published, or you expose it another way.
+- MCP commands are executed directly, not through a login shell. Put the
+  command on the container's `PATH` (or use its absolute container path).
 - Host paths are rewritten only within the project's bind mount. Relative paths
   are always safest.
 - Worktrees outside the `devcontainer.local_folder` path fall back to the host.
 - Environment forwarding is limited to `OPENCODE_SESSION_ID`, `AGENT`,
-  `OPENCODE`, and `AI_AGENT`. The container's own environment (compose, image)
-  is used for everything else.
+  `OPENCODE`, and `AI_AGENT`, plus keys a local MCP server declares in its
+  `environment`. The container's own environment (compose, image) is used for
+  everything else.
 - The TUI terminal is not routed; it keeps using the host shell.
 
 ## Development

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Shared devcontainer lookup for the oc-shell and oc-mcp wrappers.
+# This file is sourced, not executed.
+
+# Prints the container engine to use: $OPENCODE_DC_ENGINE when available, else docker.
+oc_engine() {
+  local engine=${OPENCODE_DC_ENGINE:-podman}
+  if ! command -v "$engine" >/dev/null 2>&1; then
+    if command -v docker >/dev/null 2>&1; then
+      engine=docker
+    else
+      return 1
+    fi
+  fi
+  printf '%s' "$engine"
+}
+
+# oc_resolve_container <host-directory>
+#
+# Finds the running devcontainer whose devcontainer.local_folder is the deepest
+# ancestor of <host-directory>, plus the bind mount that contains it. On success
+# sets:
+#   OC_ENGINE        container engine executable
+#   OC_CID           container id
+#   OC_HOST_SRC      host side of the matching bind mount
+#   OC_CONTAINER_DST container side of the matching bind mount
+# and returns 0. Returns 1 when no devcontainer matches.
+oc_resolve_container() {
+  local here=$1
+  local engine
+  engine=$(oc_engine) || return 1
+
+  local best_label_len=-1
+  local best_src=""
+  local best_dst=""
+  local best_cid=""
+
+  local cid raw_label label mounts
+  for cid in $("$engine" ps -q --filter label=devcontainer.local_folder 2>/dev/null); do
+    raw_label=$("$engine" inspect "$cid" --format '{{index .Config.Labels "devcontainer.local_folder"}}' 2>/dev/null || true)
+    [ -n "$raw_label" ] || continue
+    label=$(readlink -f "$raw_label" 2>/dev/null || printf '%s' "$raw_label")
+    if [ "$here" != "$label" ] && [[ "$here" != "$label/"* ]]; then
+      continue
+    fi
+
+    mounts=$(
+      "$engine" inspect "$cid" --format \
+        '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}{{"\t"}}{{.Destination}}{{"\n"}}{{end}}{{end}}' \
+        2>/dev/null || true
+    )
+    [ -n "$mounts" ] || continue
+
+    local cand_src=""
+    local cand_dst=""
+    local src_raw dst src
+    while IFS=$'\t' read -r src_raw dst; do
+      [ -n "$src_raw" ] || continue
+      src=$(readlink -f "$src_raw" 2>/dev/null || printf '%s' "$src_raw")
+      if [ "$here" = "$src" ] || [[ "$here" == "$src/"* ]]; then
+        if [ ${#src} -gt ${#cand_src} ]; then
+          cand_src=$src
+          cand_dst=$dst
+        fi
+      fi
+    done <<< "$mounts"
+
+    [ -n "$cand_src" ] || continue
+    if [ ${#label} -gt $best_label_len ]; then
+      best_label_len=${#label}
+      best_src=$cand_src
+      best_dst=$cand_dst
+      best_cid=$cid
+    fi
+  done
+
+  [ -n "$best_cid" ] || return 1
+
+  OC_ENGINE=$engine
+  OC_CID=$best_cid
+  OC_HOST_SRC=$best_src
+  OC_CONTAINER_DST=$best_dst
+  return 0
+}
+
+# oc_map_path <path>
+#
+# Rewrites a host path inside OC_HOST_SRC to the container path. Anything else is
+# returned unchanged.
+oc_map_path() {
+  local value=$1
+  if [ "$value" = "$OC_HOST_SRC" ] || [[ "$value" == "$OC_HOST_SRC/"* ]]; then
+    printf '%s%s' "$OC_CONTAINER_DST" "${value#"$OC_HOST_SRC"}"
+  else
+    printf '%s' "$value"
+  fi
+}
