@@ -52,10 +52,11 @@ in the background.
 2. For each command, the bundled `bin/oc-shell`:
 
    - finds the running devcontainer whose `devcontainer.local_folder` is the
-     deepest ancestor of the current directory;
+     deepest ancestor of the current directory (trying Podman and Docker
+     automatically);
    - maps the host path to the container path using the container's bind mounts;
    - rewrites the project mount prefix in the command;
-   - runs `podman exec -i -w <mapped> <container> bash -lc <command>`.
+   - runs `<engine> exec -i -w <mapped> <container> bash -lc <command>`.
 
 3. OpenCode spawns local MCP servers itself, so the shell hook never sees them.
    The plugin also registers an MCP transform that wraps each local (stdio)
@@ -70,8 +71,8 @@ in the background.
 
    `bin/oc-mcp` resolves the container from the server's working directory,
    maps the working directory, arguments, and configured environment values,
-   then runs `podman exec -i -w <mapped> <container> <command> ...`. stdio stays
-   connected, so the MCP transport works normally.
+   then runs `<engine> exec -i -w <mapped> <container> <command> ...`. stdio
+   stays connected, so the MCP transport works normally.
 
 4. If no devcontainer matches, both wrappers run the original command on the
    host as before.
@@ -80,7 +81,8 @@ in the background.
 
 - Prefix a shell command with `HOST:` to force host execution.
 - Set `OPENCODE_DC_DISABLE=1` to bypass routing.
-- Set `OPENCODE_DC_ENGINE=docker` to use Docker instead of Podman.
+- Set `OPENCODE_DC_ENGINE=docker` (or `podman`) to restrict lookup to one engine
+  instead of trying both automatically.
 - Add `"OPENCODE_DC_HOST": "1"` to a local MCP server's `environment` to leave
   that one server on the host.
 
