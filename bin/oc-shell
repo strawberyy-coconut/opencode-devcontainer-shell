@@ -1,47 +1,26 @@
-#!/usr/bin/env bash
-# oc-shell: route OpenCode shell-tool commands into the devcontainer that owns $PWD.
-# Interactive invocations (the TUI terminal) stay on the host.
-set -euo pipefail
+#!/bin/sh
+# Bootstrap for the TypeScript shell wrapper. Uses OpenCode's embedded Bun
+# runtime (BUN_BE_BUN=1) so the host does not need Node or Bun installed.
+set -eu
 
-script=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
-# shellcheck source=oc-container
-. "$(dirname "$script")/oc-container"
+self=$0
+if command -v readlink >/dev/null 2>&1; then
+  resolved=$(readlink -f "$self" 2>/dev/null || true)
+  [ -n "$resolved" ] && self=$resolved
+fi
+root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd)
 
-if [ "${1:-}" != "-c" ]; then
-  exec "${SHELL:-/bin/bash}" "$@"
+runtime=${OPENCODE_DC_BUN:-}
+if [ -z "$runtime" ]; then
+  runtime=$(command -v opencode 2>/dev/null || true)
+fi
+if [ -z "$runtime" ]; then
+  runtime=$(command -v bun 2>/dev/null || true)
+fi
+if [ -z "$runtime" ]; then
+  printf 'oc-shell: cannot find an OpenCode/Bun runtime (set OPENCODE_DC_BUN)\n' >&2
+  exit 127
 fi
 
-cmd=${2:-}
-
-case "$cmd" in
-  HOST:*) exec "${SHELL:-/bin/bash}" -c "${cmd#HOST:}" ;;
-esac
-
-if [ "${OPENCODE_DC_DISABLE:-0}" = "1" ]; then
-  exec "${SHELL:-/bin/bash}" -c "$cmd"
-fi
-
-here=$(readlink -f "$PWD" 2>/dev/null || printf '%s' "$PWD")
-
-# No devcontainer for this directory: behave like a normal host shell.
-if ! oc_resolve_container "$here"; then
-  exec "${SHELL:-/bin/bash}" -c "$cmd"
-fi
-
-mapped=$(oc_map_path "$here")
-# The model sees host paths from read/glob; translate the project mount prefix.
-cmd=${cmd//"$PWD"/"$mapped"}
-cmd=${cmd//"$here"/"$mapped"}
-
-env_args=()
-for v in OPENCODE_SESSION_ID AGENT OPENCODE AI_AGENT; do
-  if [ -n "${!v:-}" ]; then
-    env_args+=(-e "$v")
-  fi
-done
-
-if [ ${#env_args[@]} -gt 0 ]; then
-  exec "$OC_ENGINE" exec -i "${env_args[@]}" -w "$mapped" "$OC_CID" bash -lc "$cmd"
-fi
-
-exec "$OC_ENGINE" exec -i -w "$mapped" "$OC_CID" bash -lc "$cmd"
+export BUN_BE_BUN=1
+exec "$runtime" "$root/src/wrappers/oc-shell.ts" "$@"

@@ -12,7 +12,7 @@ whose command (or the toolchain it drives) only exists inside the container.
 ## Requirements
 
 - Linux
-- Podman or Docker
+- Docker (default) or Podman
 - A running devcontainer with the standard
   `devcontainer.local_folder` label (Zed, VS Code, and the Dev Containers CLI
   set this)
@@ -49,11 +49,12 @@ in the background.
    It deliberately leaves `event.command` alone, so permission prompts and the
    UI still show the command the model actually asked for.
 
-2. For each command, the bundled `bin/oc-shell`:
+2. For each command, the bundled `bin/oc-shell` (a tiny bootstrap that runs
+   `src/wrappers/oc-shell.ts` with OpenCode's embedded Bun runtime):
 
    - finds the running devcontainer whose `devcontainer.local_folder` is the
-     deepest ancestor of the current directory (trying Podman and Docker
-     automatically);
+     deepest ancestor of the current directory, trying Docker first and Podman
+     as a fallback;
    - maps the host path to the container path using the container's bind mounts;
    - rewrites the project mount prefix in the command;
    - runs `<engine> exec -i -w <mapped> <container> bash -lc <command>`.
@@ -69,10 +70,11 @@ in the background.
    { "type": "local", "command": ["<bundled oc-mcp>", "npx", "@playwright/mcp@latest"] }
    ```
 
-   `bin/oc-mcp` resolves the container from the server's working directory,
-   maps the working directory, arguments, and configured environment values,
-   then runs `<engine> exec -i -w <mapped> <container> <command> ...`. stdio
-   stays connected, so the MCP transport works normally.
+   `bin/oc-mcp` runs `src/wrappers/oc-mcp.ts` with OpenCode's embedded Bun
+   runtime. It resolves the container from the server's working directory, maps
+   the working directory, arguments, and configured environment values, then
+   runs `<engine> exec -i -w <mapped> <container> <command> ...`. stdio stays
+   connected, so the MCP transport works normally.
 
 4. If no devcontainer matches, both wrappers run the original command on the
    host as before.
@@ -80,11 +82,19 @@ in the background.
 ## Escape hatches
 
 - Prefix a shell command with `HOST:` to force host execution.
-- Set `OPENCODE_DC_DISABLE=1` to bypass routing.
-- Set `OPENCODE_DC_ENGINE=docker` (or `podman`) to restrict lookup to one engine
-  instead of trying both automatically.
+- Prefix a local MCP server's command with `HOST:` to leave that server on the
+  host. Either form works:
+
+  ```jsonc
+  { "type": "local", "command": ["HOST:", "npx", "-y", "example-mcp-server"] }
+  { "type": "local", "command": ["HOST:npx", "-y", "example-mcp-server"] }
+  ```
+
 - Add `"OPENCODE_DC_HOST": "1"` to a local MCP server's `environment` to leave
-  that one server on the host.
+  that one server on the host (still supported as an alias).
+- Set `OPENCODE_DC_DISABLE=1` to bypass routing.
+- Set `OPENCODE_DC_ENGINE=podman` (or `docker`) to restrict lookup to one engine
+  instead of trying Docker first and Podman as a fallback.
 
 ## Limitations
 
@@ -111,6 +121,11 @@ in the background.
 npm install
 npm run typecheck
 ```
+
+The TypeScript wrappers under `src/wrappers/` are executed directly by
+OpenCode's embedded Bun runtime, so no build step is needed. The small
+`bin/oc-shell` and `bin/oc-mcp` shims bootstrap that runtime; when invoked
+outside OpenCode they fall back to `opencode` or `bun` on `PATH`.
 
 Then add the checkout path to `plugins` as shown above.
 

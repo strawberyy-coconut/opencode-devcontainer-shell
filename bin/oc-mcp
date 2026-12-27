@@ -1,65 +1,26 @@
-#!/usr/bin/env bash
-# oc-mcp: run a local (stdio) MCP server inside the devcontainer that owns $PWD.
-# OpenCode spawns this wrapper where it would spawn the server's command; when no
-# devcontainer matches, the original command runs on the host unchanged.
-set -euo pipefail
+#!/bin/sh
+# Bootstrap for the TypeScript MCP wrapper. Uses OpenCode's embedded Bun
+# runtime (BUN_BE_BUN=1) so the host does not need Node or Bun installed.
+set -eu
 
-script=$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")
-# shellcheck source=oc-container
-. "$(dirname "$script")/oc-container"
+self=$0
+if command -v readlink >/dev/null 2>&1; then
+  resolved=$(readlink -f "$self" 2>/dev/null || true)
+  [ -n "$resolved" ] && self=$resolved
+fi
+root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd)
 
-if [ "$#" -eq 0 ]; then
-  printf 'oc-mcp: missing command\n' >&2
+runtime=${OPENCODE_DC_BUN:-}
+if [ -z "$runtime" ]; then
+  runtime=$(command -v opencode 2>/dev/null || true)
+fi
+if [ -z "$runtime" ]; then
+  runtime=$(command -v bun 2>/dev/null || true)
+fi
+if [ -z "$runtime" ]; then
+  printf 'oc-mcp: cannot find an OpenCode/Bun runtime (set OPENCODE_DC_BUN)\n' >&2
   exit 127
 fi
 
-if [ "${OPENCODE_DC_DISABLE:-0}" = "1" ]; then
-  exec "$@"
-fi
-
-here=$(readlink -f "$PWD" 2>/dev/null || printf '%s' "$PWD")
-
-# No devcontainer for this directory: behave like a normal host process.
-if ! oc_resolve_container "$here"; then
-  exec "$@"
-fi
-
-mapped=$(oc_map_path "$here")
-
-# Rewrite host project paths in arguments, including an absolute command path.
-args=()
-for arg in "$@"; do
-  arg=${arg//"$PWD"/"$mapped"}
-  arg=${arg//"$here"/"$mapped"}
-  arg=${arg//"$OC_HOST_SRC"/"$OC_CONTAINER_DST"}
-  args+=("$arg")
-done
-
-# The wrapper receives the server config's environment from OpenCode. Forward
-# those variables (named by the transform) plus the usual OpenCode context.
-keys=(OPENCODE_SESSION_ID AGENT OPENCODE AI_AGENT)
-if [ -n "${OPENCODE_DC_MCP_ENV:-}" ]; then
-  IFS=',' read -r -a extra_keys <<< "$OPENCODE_DC_MCP_ENV"
-  keys+=("${extra_keys[@]}")
-fi
-
-env_args=()
-seen=" "
-for key in "${keys[@]}"; do
-  [ -n "$key" ] || continue
-  if [[ -v $key ]]; then
-    case "$seen" in
-      *" $key "*) continue ;;
-    esac
-    seen+="$key "
-    value=${!key}
-    value=${value//"$OC_HOST_SRC"/"$OC_CONTAINER_DST"}
-    env_args+=(-e "$key=$value")
-  fi
-done
-
-if [ ${#env_args[@]} -gt 0 ]; then
-  exec "$OC_ENGINE" exec -i "${env_args[@]}" -w "$mapped" "$OC_CID" "${args[@]}"
-fi
-
-exec "$OC_ENGINE" exec -i -w "$mapped" "$OC_CID" "${args[@]}"
+export BUN_BE_BUN=1
+exec "$runtime" "$root/src/wrappers/oc-mcp.ts" "$@"
