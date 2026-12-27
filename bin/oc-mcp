@@ -22,5 +22,14 @@ if [ -z "$runtime" ]; then
   exit 127
 fi
 
+# Remember any caller-provided BUN_BE_BUN so the wrapper can restore it before
+# spawning host processes; otherwise the bootstrap value would leak to them.
+if [ "${BUN_BE_BUN+x}" = "x" ]; then
+  export OPENCODE_DC_ORIGINAL_BUN_BE_BUN_SET=1
+  export OPENCODE_DC_ORIGINAL_BUN_BE_BUN_VALUE=$BUN_BE_BUN
+else
+  export OPENCODE_DC_ORIGINAL_BUN_BE_BUN_SET=0
+fi
+
 export BUN_BE_BUN=1
 exec "$runtime" "$root/src/wrappers/oc-mcp.ts" "$@"

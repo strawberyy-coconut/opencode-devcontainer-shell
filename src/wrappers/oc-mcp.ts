@@ -1,6 +1,8 @@
 import { canonicalPath, mapPath, resolveContainer, rewritePaths } from "../container"
 import { CONTEXT_ENV_KEYS, DISABLE_ENV, MCP_ENV } from "../constants"
-import { runProcess } from "../process"
+import { restoreBunBeBunEnv, runProcess } from "../process"
+
+restoreBunBeBunEnv()
 
 const args = process.argv.slice(2)
 

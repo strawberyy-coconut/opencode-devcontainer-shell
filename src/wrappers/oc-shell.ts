@@ -1,6 +1,8 @@
 import { canonicalPath, mapPath, resolveContainer, rewritePaths } from "../container"
 import { CONTEXT_ENV_KEYS, DISABLE_ENV, HOST_PREFIX } from "../constants"
-import { runProcess } from "../process"
+import { restoreBunBeBunEnv, runProcess } from "../process"
+
+restoreBunBeBunEnv()
 
 const hostShell = process.env.SHELL || "/bin/bash"
 const args = process.argv.slice(2)
