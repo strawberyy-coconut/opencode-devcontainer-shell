@@ -1,5 +1,5 @@
-import { Plugin } from "@opencode/plugin"
-import { chmodSync, existsSync } from "node:fs"
+import { Agent, Plugin } from "@opencode/plugin"
+import { chmodSync, existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { HOST_PREFIX, isInternalEnvKey, MCP_ENV, MCP_HOST, RUNTIME_ENV } from "./constants"
@@ -8,6 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const bin = join(here, "..", "bin")
 const shellWrapper = join(bin, "oc-shell")
 const mcpWrapper = join(bin, "oc-mcp")
+const instructionsPath = join(here, "instructions.md")
 
 function makeExecutable(path: string) {
   try {
@@ -15,6 +16,21 @@ function makeExecutable(path: string) {
   } catch (error) {
     console.error(`[devcontainer-shell] could not chmod ${path}:`, error)
   }
+}
+
+function combineInstructions(base: string | undefined, extra: string): string {
+  if (!base) return extra
+  if (base.includes(extra)) return base
+  return `${base}\n\n${extra}`
+}
+
+function appendInstructions(
+  existing: Agent.Info["instructions"],
+  extra: string,
+): Agent.Info["instructions"] {
+  if (existing === undefined) return extra
+  if (typeof existing === "string") return combineInstructions(existing, extra)
+  return { ...existing, selected: combineInstructions(existing.selected, extra) }
 }
 
 // Local MCP servers can opt out of routing with either "HOST:<exe>" or a
@@ -39,6 +55,21 @@ export default Plugin.define({
 
     if (hasShell) makeExecutable(shellWrapper)
     if (hasMcp) makeExecutable(mcpWrapper)
+
+    const routingInstructions = existsSync(instructionsPath)
+      ? readFileSync(instructionsPath, "utf8").trim()
+      : ""
+    if (routingInstructions) {
+      await ctx.agent.transform((editor) => {
+        for (const agent of editor.list()) {
+          editor.update(agent.id, (draft) => {
+            draft.instructions = appendInstructions(draft.instructions, routingInstructions)
+          })
+        }
+      })
+    } else {
+      console.error(`[devcontainer-shell] instructions not found in ${here}`)
+    }
 
     // Leave event.command untouched: permissions and the UI keep showing the
     // command the model asked for. Only the executable is swapped.

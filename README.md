@@ -76,7 +76,12 @@ in the background.
    runs `<engine> exec -i -w <mapped> <container> <command> ...`. stdio stays
    connected, so the MCP transport works normally.
 
-4. If no devcontainer matches, both wrappers run the original command on the
+4. The plugin also bundles routing instructions and appends them to every
+   agent's instructions, so the model knows to prefer relative paths, avoid
+   nesting container-exec commands, and use `HOST: ` when host tooling is
+   genuinely needed.
+
+5. If no devcontainer matches, both wrappers run the original command on the
    host as before.
 
 ## Escape hatches
